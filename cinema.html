@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NightReel</title>
+<style>
+:root{--bg:#0d0d12;--card:#17171f;--tx:#eee;--mu:#8b8b9a;--ac:#e5484d;--ac2:#f5a524}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:#0d0d12ee;backdrop-filter:blur(8px);display:flex;gap:12px;align-items:center;padding:12px 18px;flex-wrap:wrap;border-bottom:1px solid #222}
+.logo{font-weight:800;font-size:20px;color:var(--ac)}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button,.chip,.btn{background:var(--card);color:var(--tx);border:0;padding:8px 14px;border-radius:20px;cursor:pointer;font:inherit}
+nav button.on,.chip.on{background:var(--ac)}
+.btn{background:var(--ac);font-weight:600}.btn.alt{background:var(--card);border:1px solid #333}
+input{background:var(--card);color:var(--tx);border:1px solid #2a2a35;padding:9px 14px;border-radius:20px;font:inherit;flex:1;min-width:140px}
+main{padding:18px;max-width:1200px;margin:auto}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.card{background:var(--card);border-radius:12px;overflow:hidden;cursor:pointer;position:relative;transition:.2s}
+.card:hover{transform:translateY(-4px)}
+.card img{width:100%;aspect-ratio:2/3;object-fit:cover;background:#222;display:block}
+.card div{padding:8px 10px;font-size:13px}.card small{color:var(--mu)}
+.tag{position:absolute;top:8px;left:8px;background:var(--ac2);color:#000;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px}
+.fav{position:absolute;top:6px;right:8px;font-size:20px;background:none;border:0;cursor:pointer;color:#fff;text-shadow:0 0 4px #000}
+.modal{position:fixed;inset:0;background:#000c;display:none;z-index:10;overflow:auto;padding:16px}
+.modal.on{display:block}
+.box{background:var(--card);max-width:760px;margin:20px auto;border-radius:14px;padding:18px}
+video{width:100%;border-radius:10px;background:#000;margin:12px 0}
+.lock{background:#000;border-radius:10px;padding:40px 16px;text-align:center;margin:12px 0}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:16px 0}
+.plan{background:var(--card);border-radius:14px;padding:18px;border:2px solid transparent}
+.plan.hot{border-color:var(--ac)}.plan h3{margin-bottom:6px}.plan .p{font-size:26px;font-weight:800;margin:8px 0}
+.plan li{margin:6px 0 6px 18px;color:var(--mu);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.note{color:var(--mu);font-size:12px;margin-top:10px}
+h2{margin:6px 0 12px}
+</style></head><body>
+<header><span class="logo">▶ NightReel</span>
+<nav id="nav"></nav>
+<input id="q" placeholder="Поиск...">
+<button class="btn" id="acc"></button></header>
+<main id="main"></main>
+<div class="modal" id="modal"><div class="box" id="box"></div></div>
+<script>
+// ===== НАСТРОЙКИ =====
+const TMDB_KEY=""; // вставь ключ TMDB сюда
+// Тестовые видео (легальные, Blender). Потом замени на купленный API.
+const TEST_VIDEOS=["https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4","https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4","https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4"];
+const getVideo=(item)=>TEST_VIDEOS[(item.id||0)%3]; // <-- единственное место замены источника
+
+const TABS=[["movie","Фильмы"],["anime","Аниме"],["manga","Манга"],["fav","Избранное"],["plans","Подписка"],["donate","Донат"]];
+const GENRES={
+ movie:[["Все",""],["Ужасы",27],["Триллер",53],["Фантастика",878],["Комедия",35],["Драма",18]],
+ anime:[["Все",""],["Ужасы",14],["Экшен",1],["Комедия",4],["Фэнтези",10],["Романтика",22]],
+ manga:[["Все",""],["Ужасы","horror"],["Экшен","action"],["Комедия","comedy"]]};
+const DEMO=[...Array(12)].map((_,i)=>({id:i+1,title:"Демо-тайтл "+(i+1),year:2020+i%5,desc:"Демо-данные. Вставь ключ TMDB или открой файл в браузере с интернетом.",img:"",prem:i%3==0}));
+const S={tab:"movie",genre:"",q:"",sub:load("sub",null),favs:load("favs",[])};
+function load(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+const $=id=>document.getElementById(id);
+let items=[];
+
+function head(){
+ $("nav").innerHTML=TABS.map(([k,n])=>`<button class="${S.tab==k?'on':''}" onclick="go('${k}')">${n}</button>`).join("");
+ $("acc").textContent=S.sub?"★ "+S.sub:"Войти";
+}
+function go(t){S.tab=t;S.genre="";render()}
+$("q").oninput=e=>{S.q=e.target.value;if(["movie","anime","manga"].includes(S.tab))clearTimeout(go.t),go.t=setTimeout(render,400)};
+$("acc").onclick=()=>go("plans");
+
+async function fetchItems(){
+ const g=S.genre,q=S.q;
+ try{
+  if(S.tab=="anime"){
+   const u=`https://shikimori.one/api/animes?limit=24&order=popularity&censored=false${g?'&genre='+g:''}${q?'&search='+encodeURIComponent(q):''}`;
+   const r=await (await fetch(u)).json();
+   return r.map(a=>({id:a.id,title:a.russian||a.name,year:(a.aired_on||"").slice(0,4),desc:"Оценка: "+a.score+" · Эпизодов: "+a.episodes,img:"https://shikimori.one"+a.image.original,prem:a.id%4==0}));
+  }
+  if(S.tab=="movie"&&TMDB_KEY){
+   const u=q?`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_KEY}&language=ru-RU&query=${encodeURIComponent(q)}`:`https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_KEY}&language=ru-RU&sort_by=popularity.desc${g?'&with_genres='+g:''}`;
+   const r=(await (await fetch(u)).json()).results;
+   return r.map(m=>({id:m.id,title:m.title,year:(m.release_date||"").slice(0,4),desc:m.overview,img:m.poster_path?"https://image.tmdb.org/t/p/w342"+m.poster_path:"",prem:m.id%3==0}));
+  }
+  if(S.tab=="manga"){
+   const u=`https://api.mangadex.org/manga?limit=24&includes[]=cover_art&order[followedCount]=desc${g?'&includedTagNames[]='+g:''}${q?'&title='+encodeURIComponent(q):''}`;
+   const r=(await (await fetch(u)).json()).data;
+   return r.map(m=>{const c=m.relationships.find(x=>x.type=="cover_art");return{id:m.id.charCodeAt(0),title:m.attributes.title.ru||m.attributes.title.en||Object.values(m.attributes.title)[0],year:m.attributes.year||"",desc:(m.attributes.description.ru||m.attributes.description.en||"").slice(0,300),img:c?`https://uploads.mangadex.org/covers/${m.id}/${c.attributes.fileName}.256.jpg`:"",manga:1}});
+  }
+ }catch(e){console.warn(e)}
+ return DEMO.filter(d=>!q||d.title.toLowerCase().includes(q.toLowerCase()));
+}
+
+async function render(){
+ head();const m=$("main");
+ if(S.tab=="plans")return plans(m);
+ if(S.tab=="donate")return donate(m);
+ if(S.tab=="fav"){items=S.favs;}
+ else{
+  m.innerHTML=chips()+"<p class='note'>Загрузка...</p>";
+  items=await fetchItems();
+ }
+ m.innerHTML=(S.tab=="fav"?"<h2>Избранное</h2>":chips())+
+  (items.length?`<div class="grid">${items.map((it,i)=>`<div class="card" onclick="open_(${i})">
+   ${it.prem?'<span class="tag">PREMIUM</span>':''}
+   <button class="fav" onclick="event.stopPropagation();fav(${i})">${isFav(it)?'♥':'♡'}</button>
+   <img loading="lazy" src="${it.img}" alt=""><div>${esc(it.title)}<br><small>${it.year||""}</small></div></div>`).join("")}</div>`:"<p class='note'>Ничего нет</p>");
+}
+function chips(){return `<div class="chips">${(GENRES[S.tab]||[]).map(([n,v])=>`<button class="chip ${S.genre===v?'on':''}" onclick="S.genre='${v}';render()">${n}</button>`).join("")}</div>`}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const isFav=it=>S.favs.some(f=>f.id==it.id&&f.title==it.title);
+function fav(i){const it=items[i];S.favs=isFav(it)?S.favs.filter(f=>!(f.id==it.id&&f.title==it.title)):[...S.favs,it];save("favs",S.favs);render()}
+
+function open_(i){
+ const it=items[i],locked=it.prem&&!S.sub;
+ $("box").innerHTML=`<button class="btn alt" onclick="closeM()">✕ Закрыть</button><h2 style="margin-top:12px">${esc(it.title)} <small style="color:var(--mu)">${it.year||""}</small></h2>
+ <p style="color:var(--mu)">${esc(it.desc||"")}</p>
+ ${it.manga?'<p class="note">Чтение глав подключается через MangaDex /chapter.</p>':
+ locked?`<div class="lock"><h3>Только по подписке</h3><p class="note">Оформи Premium, чтобы смотреть</p><br><button class="btn" onclick="closeM();go('plans')">Смотреть тарифы</button></div>`:
+ `<video controls playsinline src="${getVideo(it)}"></video><p class="note">Тестовое видео (Blender). Источник меняется в getVideo().</p>`}`;
+ $("modal").classList.add("on");
+}
+function closeM(){$("modal").classList.remove("on");$("box").innerHTML=""}
+
+function plans(m){
+ const P=[["Бесплатно","0 ₽","",["Каталог и поиск","Избранное","Бесплатные тайтлы"]],
+  ["Стандарт","199 ₽/мес","Стандарт",["Всё из бесплатного","Без рекламы","HD 1080p"]],
+  ["Premium","399 ₽/мес","Premium",["Всё из Стандарта","Премиум-тайтлы","4K и офлайн","4 устройства"],1]];
+ m.innerHTML=`<h2>Подписка</h2><div class="plans">${P.map(p=>`<div class="plan ${p[4]?'hot':''}"><h3>${p[0]}</h3><div class="p">${p[1]}</div><ul>${p[3].map(x=>`<li>${x}</li>`).join("")}</ul><br>
+ <button class="btn" onclick="buy('${p[2]}')">${S.sub==p[2]||(!S.sub&&!p[2])?'Текущий':'Выбрать'}</button></div>`).join("")}</div>
+ <p class="note">Демо: оплата не настоящая. Для реальных платежей подключи ЮKassa, CloudPayments или Stripe на сервере.</p>`;
+}
+function buy(p){S.sub=p||null;save("sub",S.sub);alert(p?"Демо-оплата прошла. Подписка: "+p:"Подписка отключена");render()}
+
+function donate(m){
+ m.innerHTML=`<h2>Поддержать проект</h2><p style="color:var(--mu)">Донаты идут на развитие сайта.</p>
+ <div class="row">${[100,300,500,1000].map(a=>`<button class="chip" onclick="$('sum').value=${a}">${a} ₽</button>`).join("")}</div>
+ <div class="row"><input id="sum" type="number" placeholder="Своя сумма, ₽"><input id="msg" placeholder="Сообщение (необязательно)"></div>
+ <button class="btn" onclick="alert('Демо: спасибо за '+($('sum').value||0)+' ₽! Подключи платёжку для реальных донатов.')">Задонатить</button>
+ <p class="note">Демо-режим: деньги не списываются.</p>`;
+}
+render();
+</script></body></html>
